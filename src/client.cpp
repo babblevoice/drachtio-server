@@ -391,17 +391,7 @@ namespace drachtio {
 
             /* send response if indicated */
             if( !msgResponse.empty() ) {
-                int len = std::size(msgResponse);
-                auto forthelifeofsend = std::make_shared<std::string>(
-                    std::to_string(len) + std::string("#") + msgResponse
-                );
-
-                auto self(shared_from_this());
-                DR_LOG(log_debug) << "Sending response: " << *forthelifeofsend << endl ;
-                boost::asio::async_write( m_sock, boost::asio::buffer( *forthelifeofsend ), 
-                    [self, forthelifeofsend](const boost::system::error_code& ec, std::size_t bytes_transferred) {
-                        DR_LOG(log_debug) << "Client::read_handler - wrote " << bytes_transferred << " bytes: " << ec  ;
-                    } );
+                send( msgResponse ) ;
             }
             if( !bContinue ) {
                  DR_LOG(log_error) << "Client::read_handler - disconnecting client due to error processing client message" ;
@@ -459,12 +449,32 @@ read_again:
         auto forthelifeofsend = std::make_shared<std::string>(
             std::to_string(len) + std::string("#") + str
         );
-
-        auto self(shared_from_this());
         DR_LOG(log_debug) << "Sending: " << *forthelifeofsend << endl ;
-        boost::asio::async_write( m_sock, boost::asio::buffer( *forthelifeofsend ), 
-            [self, forthelifeofsend](const boost::system::error_code& ec, std::size_t bytes_transferred) {
+
+        /* One write at a time. async_write is a series of partial writes, and a
+           second one started before the first completes can put its bytes between
+           the first's once the client is slow to read. The client then loses its
+           place in the stream. Every send runs on the client controller's thread,
+           so the queue needs no lock. */
+        const bool idle = m_writeQueue.empty();
+        m_writeQueue.push_back( forthelifeofsend );
+        if( idle ) writeNext();
+    }
+
+    template<typename T, typename S>
+    void Client<T,S>::writeNext() {
+        auto self(shared_from_this());
+        auto msg = m_writeQueue.front();
+        boost::asio::async_write( m_sock, boost::asio::buffer( *msg ),
+            [this, self, msg](const boost::system::error_code& ec, std::size_t bytes_transferred) {
                 DR_LOG(log_debug) << "Client::send - wrote " << bytes_transferred << " bytes: " << ec  ;
+                if( ec ) {
+                    // the connection has failed, and the read side closes it
+                    m_writeQueue.clear();
+                    return;
+                }
+                m_writeQueue.pop_front();
+                if( !m_writeQueue.empty() ) writeNext();
             } );
     }
 

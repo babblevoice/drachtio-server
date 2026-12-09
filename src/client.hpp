@@ -25,6 +25,8 @@ THE SOFTWARE.
 #include <unordered_map>
 #include <unordered_set>
 #include <array>
+#include <deque>
+#include <memory>
 #include <thread>
 
 #include <boost/asio.hpp>
@@ -135,9 +137,13 @@ namespace drachtio {
         T& socket() { return m_sock; }
 
     protected:
-        void send( const string& str );  
+        void send( const string& str );
+        void writeNext();
 
         T m_sock;
+
+        // messages waiting to be written, the one being written first
+        std::deque< std::shared_ptr<std::string> > m_writeQueue;
 
     private:
         Client();  // prohibited

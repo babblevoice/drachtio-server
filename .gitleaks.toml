@@ -19,10 +19,16 @@ title = "babblevoice/drachtio-server"
 useDefault = true
 
 # Common to every babblevoice repository.
+#
+# The line is matched whole, not searched for an ARN. Gitleaks's `match` for the
+# alarm this exists for is only `secret:<name>`, without the start of the ARN,
+# so the ARN cannot be matched in it; and an ARN found anywhere on a line would
+# hide every other finding on that line, a real key beside it included. So the
+# line must be nothing but one name, an `=` or `:`, and the ARN.
 [[allowlists]]
 description = "AWS Secrets Manager ARNs (AWSSECRETARN): the name of a secret, not the secret"
 regexTarget = "line"
-regexes = ['''arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+''']
+regexes = ['''^[\s-]*(?:export\s+|-e\s+)?["']?[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+["',]*\s*$''']
 
 # drachtio-server only.
 [[allowlists]]

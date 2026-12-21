@@ -20,15 +20,18 @@ useDefault = true
 
 # Common to every babblevoice repository.
 #
-# The line is matched whole, not searched for an ARN. Gitleaks's `match` for the
-# alarm this exists for is only `secret:<name>`, without the start of the ARN,
-# so the ARN cannot be matched in it; and an ARN found anywhere on a line would
-# hide every other finding on that line, a real key beside it included. So the
-# line must be nothing but one name, an `=` or `:`, and the ARN.
+# `targetRules`, so that only the rule that raises this alarm is silenced: the
+# alarm is generic-api-key reading `secret:<name>` in an ARN as a key, and the
+# match gitleaks gives is only that, without the start of the ARN, so it cannot
+# be matched itself; the whole line is searched for the ARN instead. A key of
+# any other kind written on the same line (an AWS access key, a private key) is
+# still reported. A generic-api-key written on the same line as an ARN is not:
+# keep the two on separate lines.
 [[allowlists]]
 description = "AWS Secrets Manager ARNs (AWSSECRETARN): the name of a secret, not the secret"
 regexTarget = "line"
-regexes = ['''^[\s-]*(?:export\s+|-e\s+)?["']?[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+["',]*\s*$''']
+targetRules = ["generic-api-key"]
+regexes = ['''arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+''']
 
 # drachtio-server only.
 [[allowlists]]

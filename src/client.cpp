@@ -484,21 +484,30 @@ read_again:
 
     template<typename T, typename S>
     void Client<T,S>::writeNext() {
-        auto self(shared_from_this());
-        auto msg = m_writeQueue.front();
-        boost::asio::async_write( m_sock, boost::asio::buffer( *msg ),
-            [this, self, msg](const boost::system::error_code& ec, std::size_t bytes_transferred) {
-                DR_LOG(log_debug) << "Client::send - wrote " << bytes_transferred << " bytes: " << ec  ;
-                if( ec ) {
-                    const std::size_t dropped = dropQueueAndClose();
-                    DR_LOG(log_error) << "Client::send - error writing to client: " << ec.message() <<
-                        "; dropped " << dropped << " messages and closed the connection" ;
-                    return;
-                }
-                m_writeQueueBytes -= msg->size();
-                m_writeQueue.pop_front();
-                if( !m_writeQueue.empty() ) writeNext();
-            } );
+        try {
+            auto self(shared_from_this());
+            auto msg = m_writeQueue.front();
+            boost::asio::async_write( m_sock, boost::asio::buffer( *msg ),
+                [this, self, msg](const boost::system::error_code& ec, std::size_t bytes_transferred) {
+                    DR_LOG(log_debug) << "Client::send - wrote " << bytes_transferred << " bytes: " << ec  ;
+                    if( ec ) {
+                        const std::size_t dropped = dropQueueAndClose();
+                        DR_LOG(log_error) << "Client::send - error writing to client: " << ec.message() <<
+                            "; dropped " << dropped << " messages and closed the connection" ;
+                        return;
+                    }
+                    m_writeQueueBytes -= msg->size();
+                    m_writeQueue.pop_front();
+                    if( !m_writeQueue.empty() ) writeNext();
+                } );
+        }
+        catch( std::exception& e ) {
+            /* No write in flight now, so nothing would ever take the queue's
+               messages off it, and every later one would only join them. */
+            const std::size_t dropped = dropQueueAndClose();
+            DR_LOG(log_error) << "Client::writeNext - unable to start a write to client: " << e.what() <<
+                "; dropped " << dropped << " messages and closed the connection" ;
+        }
     }
 
     /* Drop every message waiting to be written, and close the connection: the

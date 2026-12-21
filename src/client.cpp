@@ -444,6 +444,10 @@ read_again:
 
     template<typename T, typename S>
     void Client<T,S>::send( const string& str ) {
+        /* The write queue has no lock: every send runs on the client controller's
+           thread, posted there by the other threads */
+        assert( m_controller.getIOService().get_executor().running_in_this_thread() );
+
         int len = std::size(str);
 
         if (0 == len) {
@@ -474,8 +478,7 @@ read_again:
         /* One write at a time. async_write is a series of partial writes, and a
            second one started before the first completes can put its bytes between
            the first's once the client is slow to read. The client then loses its
-           place in the stream. Every send runs on the client controller's thread,
-           so the queue needs no lock. */
+           place in the stream. */
         const bool idle = m_writeQueue.empty();
         m_writeQueue.push_back( forthelifeofsend );
         m_writeQueueBytes += forthelifeofsend->size();

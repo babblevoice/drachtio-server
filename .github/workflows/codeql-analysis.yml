@@ -42,7 +42,7 @@ jobs:
       - name: build drachtio
         run: |
           ./autogen.sh
-          mkdir -p build && cd $_
+          mkdir -p build && cd "$_"
           ../configure
           make
       - name: Perform CodeQL Analysis

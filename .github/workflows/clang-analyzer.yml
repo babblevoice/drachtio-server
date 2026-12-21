@@ -22,7 +22,7 @@ jobs:
           sudo apt-get install -y libtool libtool-bin libcurl4-openssl-dev libpcap-dev libunwind-dev libgoogle-perftools-dev clang-tools
        - run: |
           ./autogen.sh
-          mkdir -p build && cd $_
+          mkdir -p build && cd "$_"
           scan-build ../configure
           # Run the analyzer for reporting only. --status-bugs is intentionally
           # omitted: it makes scan-build exit non-zero on any finding, and the

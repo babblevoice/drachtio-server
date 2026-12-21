@@ -27,25 +27,26 @@ jobs:
         run: ./autogen.sh
 
       - name: Change directory to build
-        run: mkdir -p build && cd $_
+        run: mkdir -p build && cd "$_"
 
       - name: Configure
         run: ../configure
 
       - name: Build
         run: |
-          export PATH=`pwd`/coverity-tools/bin:$PATH
+          PATH="$(pwd)/coverity-tools/bin:$PATH"
+          export PATH
           ( cov-build --dir cov-int make -j 3 )
           cat cov-int/build-log.txt
       - name: Submit the result to Coverity Scan
         run: |
           tar -czvf drachtio.tar.gz cov-int
           curl \
-            --form token=$TOKEN \
+            --form "token=$TOKEN" \
             --form email=daveh@drachtio.org \
             --form file=@drachtio.tar.gz \
             --form version=main \
-            --form description="`git rev-parse HEAD`" \
+            --form description="$(git rev-parse HEAD)" \
             https://scan.coverity.com/builds?project=drachtio%2Fdrachtio-server
         env:
           TOKEN: ${{ secrets.COVERITY_SCAN_TOKEN }}

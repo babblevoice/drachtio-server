@@ -1,8 +1,24 @@
 # drachtio-server [![Build Status](https://github.com/drachtio/drachtio-server/workflows/CI/badge.svg)
 
+![Nightly tests](https://github.com/babblevoice/drachtio-server/actions/workflows/nightly.yml/badge.svg)
+
 drachtio-server is a [SIP](http://www.ietf.org/rfc/rfc3261.txt) server that is built on the [sofia SIP stack](https://github.com/davehorton/sofia-sip).  It provides a high-performance SIP engine that can be controlled by client applications written in pure Javascript running on [node.js](https://nodejs.org) .  
 
 The nodejs module that you can use to create applications controlling the server is called [drachtio-srf](https://github.com/davehorton/drachtio-srf).
+
+## babblevoice's fork: tests and releases
+
+This is babblevoice's fork, and it publishes its own image,
+`tinpotnick/drachtio-server`. The integration suite in `test/` runs on every
+pull request and each night on main (the badge above): build drachtio, then
+`cd test && npm install && npm run test-ci`, with SIPp on the PATH. A release
+is a tag, and nothing else publishes an image: push `v1.1.0-rc.1` for a
+pre-release or `v1.1.0` for a full release, and
+`.github/workflows/release.yml` runs the suite, builds the image for amd64 and
+arm64, starts it and checks it answers `/metrics` and a SIP OPTIONS, and only
+then publishes it to Docker Hub under that exact version and no other.
+AGENTS.md has the rules: who cuts which release, the line a pull request
+carries to prove the suite ran, hotfixes, and merging from upstream.
 
 ## Docker
 A docker image [can be found here](https://hub.docker.com/r/drachtio/drachtio-server).

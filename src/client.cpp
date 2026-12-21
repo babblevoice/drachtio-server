@@ -255,9 +255,15 @@ namespace drachtio {
         return true ;
     }
 
+    /* The longest message we take from a client. A longer length means we've
+       lost our place in the stream: no SIP message from an app comes near it. */
+    static const unsigned int MAX_CLIENT_MESSAGE_SIZE = 16 * 1024 * 1024;
+    static const unsigned int MAX_CLIENT_MESSAGE_LENGTH_DIGITS = 8; // of MAX_CLIENT_MESSAGE_SIZE
+
     bool BaseClient::readMessageLength(unsigned int& len) {
         bool continueOn = true ;
-        std::array<char, 6> ch ;
+        /* room for one digit more than the longest length, to tell a longer one */
+        std::array<char, MAX_CLIENT_MESSAGE_LENGTH_DIGITS + 2> ch ;
         memset( ch.data(), 0, sizeof(ch)) ;
         unsigned int i = 0 ;
         char c ;
@@ -267,9 +273,10 @@ namespace drachtio {
             if ('#' == c) break ;
             if (!isdigit(c)) throw std::runtime_error("Client::readMessageLength - invalid message length specifier") ;
             ch[i++] = c ;
-        } while(m_buffer.size() && i < 6) ;
+        } while(m_buffer.size() && i <= MAX_CLIENT_MESSAGE_LENGTH_DIGITS) ;
 
-        if (6 == i) throw std::runtime_error("Client::readMessageLength - invalid message length specifier") ;
+        if (i > MAX_CLIENT_MESSAGE_LENGTH_DIGITS) throw std::runtime_error("Client::readMessageLength - message length too long") ;
+        if ('#' == c && 0 == i) throw std::runtime_error("Client::readMessageLength - message length missing") ;
 
         if (0 == m_buffer.size()) {
             if('#' != c) {
@@ -282,6 +289,7 @@ namespace drachtio {
         }
 
         len = boost::lexical_cast<unsigned int>(ch.data()); 
+        if (0 == len || len > MAX_CLIENT_MESSAGE_SIZE) throw std::runtime_error("Client::readMessageLength - message length out of range") ;
         return continueOn ;
     }
 
@@ -355,7 +363,16 @@ namespace drachtio {
 
         //DR_LOG(log_debug) << "Client::read_handler read raw message of " << bytes_transferred << " bytes: " << std::string(m_readBuf.begin(), m_readBuf.begin() + bytes_transferred) << endl ;
 
-        /* append the data to our in-process buffer */
+        /* append the data to our in-process buffer, making room for it first: a
+           full buffer overwrites its start, so a message longer than the buffer
+           would never be read whole. What's left from the last read is less
+           than one message, which readMessageLength caps, so the room needed
+           is at most that and this read. */
+        if( m_buffer.size() + bytes_transferred > m_buffer.capacity() ) {
+            const std::size_t most = MAX_CLIENT_MESSAGE_SIZE + MAX_CLIENT_MESSAGE_LENGTH_DIGITS + 1 + m_readBuf.size() ;
+            m_buffer.set_capacity( std::max( m_buffer.size() + bytes_transferred,
+                std::min( 2 * m_buffer.capacity(), most ) ) ) ;
+        }
         m_buffer.insert( m_buffer.end(), m_readBuf.begin(),  m_readBuf.begin() + bytes_transferred ) ;
 
         /* if we're starting a new message, parse the message length */
@@ -367,8 +384,8 @@ namespace drachtio {
                     goto read_again ;
                 }
             }
-            catch( std::runtime_error& err ) {
-                DR_LOG(log_error) << "Client::read_handler client sent invalid message -- JSON message length not specified properly"  ;                     
+            catch( std::exception& err ) {
+                DR_LOG(log_error) << "Client::read_handler client sent invalid message -- JSON message length not specified properly: " << err.what()  ;                     
                 m_controller.leave( shared_from_this() ) ;               
                 return ;
             }
@@ -383,7 +400,7 @@ namespace drachtio {
                 in.assign(m_buffer.begin(), m_buffer.begin() + m_nMessageLength);
                 DR_LOG(log_debug) << "Client::read_handler read: " << in << endl ;
                 bContinue = processClientMessage( in, msgResponse ) ;
-            } catch( std::runtime_error& err ) {
+            } catch( std::exception& err ) {
                 DR_LOG(log_error) << "Client::read_handler - Error processing client message: " << std::string( m_buffer.begin(), m_buffer.begin() + m_nMessageLength ) << " : " << err.what()  ;
                 m_controller.leave( shared_from_this() ) ;
                 return ;
@@ -424,8 +441,8 @@ namespace drachtio {
                         break ;
                     }
                 }
-                catch( std::runtime_error& err ) {
-                    DR_LOG(log_error) << "Client::read_handler client sent invalid message -- message length not specified properly"  ;                     
+                catch( std::exception& err ) {
+                    DR_LOG(log_error) << "Client::read_handler client sent invalid message -- message length not specified properly: " << err.what()  ;                     
                     m_controller.leave( shared_from_this() ) ;               
                     return ;
                 }

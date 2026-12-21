@@ -57,6 +57,10 @@ function runFixture(f, fixtureIndex) {
       const safeEnd = (err) => {
         if (ended) return;
         ended = true;
+        // Kill any sipp this fixture started that is still running: one left
+        // waiting for a call that never comes holds node open, so the run
+        // would never end.
+        execCmd.stopAll();
         if (err) {
           const msg = (err && (err.message || err.toString())) || String(err);
           t.fail(msg);
@@ -179,8 +183,9 @@ function runFixture(f, fixtureIndex) {
         logger.error({err: err.message, fixture: f.message}, 'fixture failed');
         try { if (script) script.disconnect(); } catch (e) { /* ignore */ }
         // Do not await uasPromise/uacPromise here on failure: if the fixture
-        // timed out, those Promises may never resolve. The next fixture's
-        // stop()+start() will reset all state.
+        // timed out, those Promises may never resolve. safeEnd() kills their
+        // sipp processes, and the next fixture's stop()+start() resets
+        // drachtio.
         safeEnd(err);
       }
     });

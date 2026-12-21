@@ -139,6 +139,7 @@ namespace drachtio {
     protected:
         void send( const string& str );
         void writeNext();
+        std::size_t dropQueueAndClose();
 
         T m_sock;
 

@@ -446,6 +446,12 @@ read_again:
             return;
         }
 
+        /* Closed after a write failed: the client is leaving */
+        if( !m_sock.lowest_layer().is_open() ) {
+            DR_LOG(log_debug) << "Client::send - connection is closed, dropping a message" ;
+            return;
+        }
+
         auto forthelifeofsend = std::make_shared<std::string>(
             std::to_string(len) + std::string("#") + str
         );
@@ -469,13 +475,27 @@ read_again:
             [this, self, msg](const boost::system::error_code& ec, std::size_t bytes_transferred) {
                 DR_LOG(log_debug) << "Client::send - wrote " << bytes_transferred << " bytes: " << ec  ;
                 if( ec ) {
-                    // the connection has failed, and the read side closes it
-                    m_writeQueue.clear();
+                    const std::size_t dropped = dropQueueAndClose();
+                    DR_LOG(log_error) << "Client::send - error writing to client: " << ec.message() <<
+                        "; dropped " << dropped << " messages and closed the connection" ;
                     return;
                 }
                 m_writeQueue.pop_front();
                 if( !m_writeQueue.empty() ) writeNext();
             } );
+    }
+
+    /* Drop every message waiting to be written, and close the connection: the
+       read in progress then fails, and read_handler has the client leave. Only
+       call this with no write in flight, as its handler takes the front of the
+       queue. Returns how many messages were dropped. */
+    template<typename T, typename S>
+    std::size_t Client<T,S>::dropQueueAndClose() {
+        const std::size_t dropped = m_writeQueue.size();
+        m_writeQueue.clear();
+        boost::system::error_code ec;
+        m_sock.lowest_layer().close( ec );
+        return dropped;
     }
 
     // Client (member function specializations for plain tcp connections)

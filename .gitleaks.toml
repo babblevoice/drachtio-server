@@ -55,6 +55,7 @@ regexes = [
     '''^(?:QWxhZGRpbjpvcGVuIHNlc2FtZQ==|dXNlcm5hbWU6cGFzc3dvcmQ=|dXNlcjpwYXNzd29yZA==)$''',
 ]
 
+# This repository's own.
 # drachtio-server only.
 [[allowlists]]
 description = "Vendored Boost and Sofia-SIP in deps/: their example and test keys and test API-key-like strings, not ours"

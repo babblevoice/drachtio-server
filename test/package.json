@@ -14,7 +14,7 @@
     "blue-tape": "^1.0.0",
     "body-parser": "^1.18.3",
     "debug": "^3.1.0",
-    "drachtio-srf": "https://github.com/babblevoice/drachtio-srf/archive/refs/tags/v1.0.1.tar.gz",
+    "drachtio-srf": "https://github.com/babblevoice/drachtio-srf/archive/abce5226c33ad19d2499d930693b6c6fc4ff3f6d.tar.gz",
     "express": "4.16.3",
     "minimist": "^1.2.0",
     "pino": "^6.6.1",

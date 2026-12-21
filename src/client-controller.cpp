@@ -163,8 +163,10 @@ namespace drachtio {
     }
 	void ClientController::accept_handler_tcp( client_ptr session, const boost::system::error_code& ec) {
         DR_LOG(log_debug) << "ClientController::accept_handler_tcp - got connection" ;       
-        if(!ec) session->start() ;
+        /* Accept the next connection first, so nothing that goes wrong
+           starting this one stops us accepting any more */
         start_accept_tcp(); 
+        if(!ec) session->start() ;
     }
 
 	void ClientController::start_accept_tls() {
@@ -175,8 +177,10 @@ namespace drachtio {
     }
 	void ClientController::accept_handler_tls( client_ptr session, const boost::system::error_code& ec) {
         DR_LOG(log_debug) << "ClientController::accept_handler_tls - got connection" ;       
-        if(!ec) session->start() ;
+        /* Accept the next connection first, so nothing that goes wrong
+           starting this one stops us accepting any more */
         start_accept_tls(); 
+        if(!ec) session->start() ;
     }
 
     void ClientController::makeOutboundConnection( const string& transactionId, const string& host, const string& port, const string& transport ) {

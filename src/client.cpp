@@ -47,6 +47,11 @@ THE SOFTWARE.
 #endif
 
 namespace drachtio {
+    /* The most we hold for a client that isn't reading what we send it. Past
+       this the client has stalled, and holding more would only grow drachtio
+       until it runs out of memory, so the connection is closed instead. */
+    static const std::size_t MAX_CLIENT_WRITE_QUEUE_BYTES = 64 * 1024 * 1024;
+
     std::size_t hash_value( BaseClient const &c ) {
         std::size_t seed = 0 ;
         boost::hash_combine(seed, c.endpoint_address()) ;
@@ -391,17 +396,7 @@ namespace drachtio {
 
             /* send response if indicated */
             if( !msgResponse.empty() ) {
-                int len = std::size(msgResponse);
-                auto forthelifeofsend = std::make_shared<std::string>(
-                    std::to_string(len) + std::string("#") + msgResponse
-                );
-
-                auto self(shared_from_this());
-                DR_LOG(log_debug) << "Sending response: " << *forthelifeofsend << endl ;
-                boost::asio::async_write( m_sock, boost::asio::buffer( *forthelifeofsend ), 
-                    [self, forthelifeofsend](const boost::system::error_code& ec, std::size_t bytes_transferred) {
-                        DR_LOG(log_debug) << "Client::read_handler - wrote " << bytes_transferred << " bytes: " << ec  ;
-                    } );
+                send( msgResponse ) ;
             }
             if( !bContinue ) {
                  DR_LOG(log_error) << "Client::read_handler - disconnecting client due to error processing client message" ;
@@ -449,6 +444,10 @@ read_again:
 
     template<typename T, typename S>
     void Client<T,S>::send( const string& str ) {
+        /* The write queue has no lock: every send runs on the client controller's
+           thread, posted there by the other threads */
+        assert( m_controller.getIOService().get_executor().running_in_this_thread() );
+
         int len = std::size(str);
 
         if (0 == len) {
@@ -456,16 +455,76 @@ read_again:
             return;
         }
 
+        /* Closed after a write failed: the client is leaving */
+        if( !m_sock.lowest_layer().is_open() ) {
+            DR_LOG(log_debug) << "Client::send - connection is closed, dropping a message" ;
+            return;
+        }
+
         auto forthelifeofsend = std::make_shared<std::string>(
             std::to_string(len) + std::string("#") + str
         );
-
-        auto self(shared_from_this());
         DR_LOG(log_debug) << "Sending: " << *forthelifeofsend << endl ;
-        boost::asio::async_write( m_sock, boost::asio::buffer( *forthelifeofsend ), 
-            [self, forthelifeofsend](const boost::system::error_code& ec, std::size_t bytes_transferred) {
-                DR_LOG(log_debug) << "Client::send - wrote " << bytes_transferred << " bytes: " << ec  ;
-            } );
+
+        if( m_writeQueueBytes + forthelifeofsend->size() > MAX_CLIENT_WRITE_QUEUE_BYTES ) {
+            DR_LOG(log_error) << "Client::send - client is not reading what we send it: " << m_writeQueue.size() <<
+                " messages (" << m_writeQueueBytes << " bytes) waiting to be written; closing the connection" ;
+            /* The write in flight then fails, and drops the queue */
+            boost::system::error_code ec;
+            m_sock.lowest_layer().close( ec );
+            return;
+        }
+
+        /* One write at a time. async_write is a series of partial writes, and a
+           second one started before the first completes can put its bytes between
+           the first's once the client is slow to read. The client then loses its
+           place in the stream. */
+        const bool idle = m_writeQueue.empty();
+        m_writeQueue.push_back( forthelifeofsend );
+        m_writeQueueBytes += forthelifeofsend->size();
+        if( idle ) writeNext();
+    }
+
+    template<typename T, typename S>
+    void Client<T,S>::writeNext() {
+        try {
+            auto self(shared_from_this());
+            auto msg = m_writeQueue.front();
+            boost::asio::async_write( m_sock, boost::asio::buffer( *msg ),
+                [this, self, msg](const boost::system::error_code& ec, std::size_t bytes_transferred) {
+                    DR_LOG(log_debug) << "Client::send - wrote " << bytes_transferred << " bytes: " << ec  ;
+                    if( ec ) {
+                        const std::size_t dropped = dropQueueAndClose();
+                        DR_LOG(log_error) << "Client::send - error writing to client: " << ec.message() <<
+                            "; dropped " << dropped << " messages and closed the connection" ;
+                        return;
+                    }
+                    m_writeQueueBytes -= msg->size();
+                    m_writeQueue.pop_front();
+                    if( !m_writeQueue.empty() ) writeNext();
+                } );
+        }
+        catch( std::exception& e ) {
+            /* No write in flight now, so nothing would ever take the queue's
+               messages off it, and every later one would only join them. */
+            const std::size_t dropped = dropQueueAndClose();
+            DR_LOG(log_error) << "Client::writeNext - unable to start a write to client: " << e.what() <<
+                "; dropped " << dropped << " messages and closed the connection" ;
+        }
+    }
+
+    /* Drop every message waiting to be written, and close the connection: the
+       read in progress then fails, and read_handler has the client leave. Only
+       call this with no write in flight, as its handler takes the front of the
+       queue. Returns how many messages were dropped. */
+    template<typename T, typename S>
+    std::size_t Client<T,S>::dropQueueAndClose() {
+        const std::size_t dropped = m_writeQueue.size();
+        m_writeQueue.clear();
+        m_writeQueueBytes = 0;
+        boost::system::error_code ec;
+        m_sock.lowest_layer().close( ec );
+        return dropped;
     }
 
     // Client (member function specializations for plain tcp connections)

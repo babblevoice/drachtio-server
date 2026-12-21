@@ -33,6 +33,28 @@ regexTarget = "line"
 targetRules = ["generic-api-key"]
 regexes = ['''arn:aws:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+''']
 
+# HTTP Basic credentials: `Basic <base64 of user:password>` written into code
+# or config, as a header, a string, or a headers map entry. Gitleaks's default
+# rules find one only in a curl command, so the one hardcoded in
+# nutshell-prometheus-exporter in March 2023 went unreported. The value must be
+# at least 16 characters of base64 that decodes to printable text, checked four
+# characters at a time, so an identifier, a placeholder or a random token after
+# `Basic` is not matched. Nor is a value built at run time (`${…}`,
+# `' + token`), base64 of text starting with $ % { or < (`$user:$password`),
+# or the well-known examples below.
+[[rules]]
+id = "http-basic-auth"
+description = "HTTP Basic credential (base64 of user:password) written into code or config"
+regex = '''(?i:\bbasic)(?:[ \t]+|[ \t]*['"\x60]\s*[+.]\s*['"\x60])((?:[I-Za-f][C-HS-Xi-ny-z0-3][ABEFIJMNQRUVYZcdghklopstwx014589][A-Za-z0-9+/]){3,}(?:[I-Za-f][C-HS-Xi-ny-z0-3][ABEFIJMNQRUVYZcdghklopstwx014589][A-Za-z0-9+/]|[I-Za-f][C-HS-Xi-ny-z0-3][AEIMQUYcgkosw048]=?|[I-Za-f][AQgw](?:==)?))(?:[\x60'"\s;,.)}\]\\<]|$)'''
+secretGroup = 1
+keywords = ["basic"]
+[[rules.allowlists]]
+description = "Placeholders: base64 of $… %… {… <…, and well-known examples"
+regexes = [
+    '''^(?:J[C-HS-X]|e[yz0-3]|P[C-H])''',
+    '''^(?:QWxhZGRpbjpvcGVuIHNlc2FtZQ==|dXNlcm5hbWU6cGFzc3dvcmQ=|dXNlcjpwYXNzd29yZA==)$''',
+]
+
 # drachtio-server only.
 [[allowlists]]
 description = "Vendored Boost and Sofia-SIP in deps/: their example and test keys and test API-key-like strings, not ours"

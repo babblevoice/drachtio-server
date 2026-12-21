@@ -488,8 +488,16 @@ read_again:
     template<>
     void Client<socket_t>::start() {
 
-        m_strRemoteAddress = m_sock.remote_endpoint().address().to_string();
-        m_nRemotePort = m_sock.remote_endpoint().port();
+        /* The peer may have gone between the accept and now */
+        boost::system::error_code ec;
+        const tcp::endpoint remote = m_sock.remote_endpoint(ec);
+        if (ec) {
+            DR_LOG(log_info) << "Client::start - connection closed before it could be started: " << ec.message() ;
+            m_sock.close(ec);
+            return;
+        }
+        m_strRemoteAddress = remote.address().to_string();
+        m_nRemotePort = remote.port();
 
         DR_LOG(log_debug) << "Client::start - Received connection from client at " << m_strRemoteAddress << ":" << m_nRemotePort ;
 
@@ -561,8 +569,16 @@ read_again:
     template<>
     void Client<ssl_socket_t, ssl_socket_t::lowest_layer_type>::start() {
 
-        m_strRemoteAddress = m_sock.lowest_layer().remote_endpoint().address().to_string();
-        m_nRemotePort = m_sock.lowest_layer().remote_endpoint().port();
+        /* The peer may have gone between the accept and now */
+        boost::system::error_code ec;
+        const tcp::endpoint remote = m_sock.lowest_layer().remote_endpoint(ec);
+        if (ec) {
+            DR_LOG(log_info) << "Client::start - connection closed before it could be started: " << ec.message() ;
+            m_sock.lowest_layer().close(ec);
+            return;
+        }
+        m_strRemoteAddress = remote.address().to_string();
+        m_nRemotePort = remote.port();
 
         setTcpKeepAlive(m_sock.lowest_layer().native_handle());
 

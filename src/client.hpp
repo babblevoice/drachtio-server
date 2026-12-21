@@ -145,6 +145,7 @@ namespace drachtio {
 
         // messages waiting to be written, the one being written first
         std::deque< std::shared_ptr<std::string> > m_writeQueue;
+        std::size_t m_writeQueueBytes = 0;
 
     private:
         Client();  // prohibited

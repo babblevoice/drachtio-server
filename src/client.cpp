@@ -47,6 +47,11 @@ THE SOFTWARE.
 #endif
 
 namespace drachtio {
+    /* The most we hold for a client that isn't reading what we send it. Past
+       this the client has stalled, and holding more would only grow drachtio
+       until it runs out of memory, so the connection is closed instead. */
+    static const std::size_t MAX_CLIENT_WRITE_QUEUE_BYTES = 64 * 1024 * 1024;
+
     std::size_t hash_value( BaseClient const &c ) {
         std::size_t seed = 0 ;
         boost::hash_combine(seed, c.endpoint_address()) ;
@@ -457,6 +462,15 @@ read_again:
         );
         DR_LOG(log_debug) << "Sending: " << *forthelifeofsend << endl ;
 
+        if( m_writeQueueBytes + forthelifeofsend->size() > MAX_CLIENT_WRITE_QUEUE_BYTES ) {
+            DR_LOG(log_error) << "Client::send - client is not reading what we send it: " << m_writeQueue.size() <<
+                " messages (" << m_writeQueueBytes << " bytes) waiting to be written; closing the connection" ;
+            /* The write in flight then fails, and drops the queue */
+            boost::system::error_code ec;
+            m_sock.lowest_layer().close( ec );
+            return;
+        }
+
         /* One write at a time. async_write is a series of partial writes, and a
            second one started before the first completes can put its bytes between
            the first's once the client is slow to read. The client then loses its
@@ -464,6 +478,7 @@ read_again:
            so the queue needs no lock. */
         const bool idle = m_writeQueue.empty();
         m_writeQueue.push_back( forthelifeofsend );
+        m_writeQueueBytes += forthelifeofsend->size();
         if( idle ) writeNext();
     }
 
@@ -480,6 +495,7 @@ read_again:
                         "; dropped " << dropped << " messages and closed the connection" ;
                     return;
                 }
+                m_writeQueueBytes -= msg->size();
                 m_writeQueue.pop_front();
                 if( !m_writeQueue.empty() ) writeNext();
             } );
@@ -493,6 +509,7 @@ read_again:
     std::size_t Client<T,S>::dropQueueAndClose() {
         const std::size_t dropped = m_writeQueue.size();
         m_writeQueue.clear();
+        m_writeQueueBytes = 0;
         boost::system::error_code ec;
         m_sock.lowest_layer().close( ec );
         return dropped;

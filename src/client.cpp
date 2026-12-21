@@ -129,7 +129,21 @@ namespace drachtio {
             createResponseMsg( tokens[0], msgResponse, true, "pong" ) ;
             return true;
         }
-        else if( 0 == tokens[1].compare("route") ) {
+
+        /* Nothing else until the client has authenticated. An app that drachtio
+           connects out to authenticates too, before it is sent the request. */
+        if( authenticated != m_state && 0 != tokens[1].compare("authenticate") ) {
+            DR_LOG(log_error) << "Client::processClientMessage - '" << tokens[1] << "' from a client that has not authenticated"  ;
+            createResponseMsg( tokens[0], msgResponse, false, "not authenticated" ) ;
+            return false ;
+        }
+
+        if( 0 == tokens[1].compare("route") ) {
+            if( tokens.size() < 3 ) {
+                DR_LOG(log_error) << "Client::processClientMessage - route request without a verb: " << msg  ;
+                createResponseMsg( tokens[0], msgResponse, false, "Invalid route request: verb missing" ) ;
+                return false ;
+            }
             if( !m_controller.wants_requests( shared_from_this(), tokens[2] ) ) {
                 DR_LOG(log_error) << "Route request includes unsupported verb: " << tokens[2]  ;   
                 createResponseMsg( tokens[0], msgResponse, false, "Route request includes unsupported verb" ) ;
@@ -138,6 +152,11 @@ namespace drachtio {
             createResponseMsg( tokens[0], msgResponse ) ;
         }
         else if( 0 == tokens[1].compare("remove_route") ) {
+            if( tokens.size() < 3 ) {
+                DR_LOG(log_error) << "Client::processClientMessage - remove route request without a verb: " << msg  ;
+                createResponseMsg( tokens[0], msgResponse, false, "Invalid remove route request: verb missing" ) ;
+                return false ;
+            }
             if( !m_controller.no_longer_wants_requests( shared_from_this(), tokens[2] ) ) {
                 DR_LOG(log_error) << "Remove route request includes unsupported verb: " << tokens[2]  ;   
                 createResponseMsg( tokens[0], msgResponse, false, "Remove route request includes unsupported verb" ) ;
@@ -146,6 +165,11 @@ namespace drachtio {
             createResponseMsg( tokens[0], msgResponse ) ;
         }
         else if( 0 == tokens[1].compare("authenticate")) {
+            if( tokens.size() < 3 ) {
+                DR_LOG(log_info) << "Client::processAuthentication - authenticate request without a secret"  ;
+                createResponseMsg( tokens[0], msgResponse, false, "Invalid authenticate request: secret missing" ) ;
+                return false ;
+            }
             string secret = tokens[2] ;
             if (tokens.size() > 3) {
                 string tags = tokens[3];
@@ -169,6 +193,7 @@ namespace drachtio {
                 string response = hostports + "|" + DRACHTIO_VERSION;
                 createResponseMsg( tokens[0], msgResponse, true, response.c_str()) ;
                 DR_LOG(log_debug) << "Client::processAuthentication - secret validated successfully: " << secret ;
+                m_state = authenticated ;
                 return true ;
             }            
         }
@@ -177,7 +202,11 @@ namespace drachtio {
             string transactionId, dialogId, routeUrl ;
 
             DR_LOG(log_debug) << "Client::processMessage - got request with " << tokens.size() << " tokens"  ;
-            assert(tokens.size() >= 4) ;
+            if( tokens.size() < 4 ) {
+                DR_LOG(log_error) << "Invalid sip request: insufficient tokens: '" <<  boost::algorithm::join(tokens, ",") ;
+                createResponseMsg( tokens[0], msgResponse, false, "Invalid sip request: not enough information provided" ) ;
+                return false ;
+            }
 
             transactionId = tokens[2] ;
             dialogId = tokens[3] ;
@@ -229,7 +258,7 @@ namespace drachtio {
         }
         else if( 0 == tokens[1].compare("proxy") ) {
             DR_LOG(log_debug) << "Client::processMessage - received proxy request " << boost::algorithm::join(tokens, ",");
-            if( tokens.size() < 4 ) {
+            if( tokens.size() < 9 ) {
                 DR_LOG(log_error) << "Invalid proxy request: insufficient tokens: '" <<  boost::algorithm::join(tokens, ",") ;
                 createResponseMsg( tokens[0], msgResponse, false, "Invalid proxy request: not enough information provided" ) ;
                 return false ;             

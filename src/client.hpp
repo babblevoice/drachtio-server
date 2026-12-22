@@ -70,6 +70,8 @@ namespace drachtio {
 
         bool getAppName( string& strAppName ) { strAppName = m_strAppName; return !strAppName.empty(); }
         bool isOutbound(void) const { return !m_transactionId.empty(); }
+        bool isAuthenticated(void) const { return authenticated == m_state; }
+        const string& getTransactionId(void) const { return m_transactionId; }
         bool hasTag(const char* tag) const { return m_tags.find(tag) != m_tags.end(); }
 
         int getConnectionDuration(void) const { 
@@ -86,6 +88,9 @@ namespace drachtio {
         bool readMessageLength( unsigned int& len ) ;
         void createResponseMsg( const string& msgId, string& msg, bool ok = true, const char* szReason = NULL ) ;
         std::shared_ptr<SipDialogController> getDialogController(void);
+
+        bool resolveOutbound( boost::asio::ip::tcp::resolver::iterator& endpointIterator ) ;
+        void outboundConnected( const boost::asio::ip::tcp::socket::lowest_layer_type& sock, const char* transport ) ;
 
         ClientController& m_controller ;
         state m_state ;

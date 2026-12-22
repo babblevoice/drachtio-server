@@ -133,6 +133,14 @@ namespace drachtio {
         time_t duration = client->getConnectionDuration();
         DR_LOG(log_info) << "ClientController::leave - Removed client, connection duration " << std::dec << 
             duration << " seconds, count of connected clients is now: " << m_clients.size()  ;
+
+        /* an outbound connection that ends before its app has authenticated never took the request it was
+           made for (a TLS handshake that failed, an app that closed or gave the wrong secret), so fail it */
+        if( client->isOutbound() && !client->isAuthenticated() ) {
+            DR_LOG(log_warning) << "ClientController::leave - outbound connection ended before the app authenticated, transactionId: " <<
+                client->getTransactionId() ;
+            outboundFailed( client->getTransactionId() ) ;
+        }
     }
     void ClientController::outboundFailed( const string& transactionId ) {
       string headers, body;

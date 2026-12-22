@@ -1875,12 +1875,11 @@ namespace drachtio {
         }
         else {
           DR_LOG(log_warning) << "DrachtioController::makeOutboundConnection - invalid uri: " << uri;
-          //TODO: send 480, remove pending connection
-          return ;              
+          return m_pClientController->outboundFailed(transactionId) ;
         }
     } catch (std::regex_error& e) {
         DR_LOG(log_warning) << "DrachtioController::makeOutboundConnection - regex error: " << e.what();
-        return;        
+        return m_pClientController->outboundFailed(transactionId) ;
     }
 
     DR_LOG(log_warning) << "DrachtioController::makeOutboundConnection - attempting connection to " << 

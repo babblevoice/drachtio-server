@@ -92,7 +92,7 @@ namespace drachtio {
     // BaseClient
     BaseClient::BaseClient(ClientController& controller) :
         m_controller( controller ),  
-        m_state(initial), m_buffer(12228), m_nMessageLength(0) {
+        m_state(initial), m_buffer(12228), m_nMessageLength(0), m_nRemotePort(0) {
             time(&m_tConnect);
     }
     BaseClient::BaseClient(ClientController& controller, 
@@ -100,7 +100,7 @@ namespace drachtio {
         const string& host, const string& port) :
         m_controller( controller ), 
         m_transactionId(transactionId), m_host(host), m_port(port),
-        m_state(initial), m_buffer(12228), m_nMessageLength(0) {
+        m_state(initial), m_buffer(12228), m_nMessageLength(0), m_nRemotePort(0) {
             time(&m_tConnect);
     }
 
@@ -110,6 +110,37 @@ namespace drachtio {
 
     std::shared_ptr<SipDialogController> BaseClient::getDialogController() {
         return m_controller.getDialogController(); 
+    }
+
+    /* Resolves the app's name for an outbound connection. A name that does not resolve
+       fails the request waiting on the connection, as a connection that fails does. */
+    bool BaseClient::resolveOutbound( tcp::resolver::iterator& endpointIterator ) {
+        boost::system::error_code ec ;
+        tcp::resolver resolver(m_controller.getIOService());
+        endpointIterator = resolver.resolve(tcp::resolver::query(m_host, m_port), ec);
+        if( ec || tcp::resolver::iterator() == endpointIterator ) {
+            DR_LOG(log_warning) << "Client::async_connect - unable to resolve " << m_host << ":" << m_port << ": " <<
+                (ec ? ec.message() : string("no addresses")) ;
+            m_controller.outboundFailed(m_transactionId);
+            return false ;
+        }
+        return true ;
+    }
+
+    /* Keeps the address an outbound connection reached, for endpoint_address() and the logs.
+       The peer may already have gone, so this must not throw. */
+    void BaseClient::outboundConnected( const tcp::socket::lowest_layer_type& sock, const char* transport ) {
+        boost::system::error_code ec ;
+        const tcp::endpoint remote = sock.remote_endpoint(ec);
+        if( ec ) {
+            DR_LOG(log_debug) << "Client::connect_handler " << transport << " - connected to " << m_host << ":" << m_port <<
+                ", but the connection is already gone: " << ec.message() ;
+            return ;
+        }
+        m_strRemoteAddress = remote.address().to_string();
+        m_nRemotePort = remote.port();
+        DR_LOG(log_debug) << "Client::connect_handler " << transport << " - connected to " << m_host << ":" << m_port <<
+            " at " << m_strRemoteAddress << ":" << m_nRemotePort ;
     }
 
     bool BaseClient::processClientMessage( const string& msg, string& msgResponse ) {
@@ -169,6 +200,7 @@ namespace drachtio {
                 string response = hostports + "|" + DRACHTIO_VERSION;
                 createResponseMsg( tokens[0], msgResponse, true, response.c_str()) ;
                 DR_LOG(log_debug) << "Client::processAuthentication - secret validated successfully: " << secret ;
+                m_state = authenticated ;
                 return true ;
             }            
         }
@@ -502,9 +534,8 @@ read_again:
 
     template<>
     void Client<socket_t>::async_connect() {
-        boost::asio::ip::tcp::resolver::query query(m_host, m_port) ;
-        boost::asio::ip::tcp::resolver resolver(m_controller.getIOService());
-        tcp::resolver::iterator endpointIterator = resolver.resolve(query);
+        tcp::resolver::iterator endpointIterator ;
+        if( !resolveOutbound(endpointIterator) ) return ;
         tcp::endpoint endpoint = *endpointIterator;
 
         m_sock.async_connect(endpoint, std::bind(&BaseClient::connect_handler, shared_from_this(), std::placeholders::_1, ++endpointIterator));
@@ -513,8 +544,7 @@ read_again:
     template<>
     void Client<socket_t>::connect_handler(const boost::system::error_code& ec, tcp::resolver::iterator endpointIterator) {
         if( !ec ) {
-            DR_LOG(log_debug) << "Client::connect_handler tcp - successfully connected to " <<
-            endpoint_address() << ":" << endpoint_port() ;
+            outboundConnected(m_sock, "tcp") ;
 
         m_controller.join( shared_from_this() ) ;
 
@@ -528,15 +558,16 @@ read_again:
 
         }
         else if( endpointIterator != tcp::resolver::iterator() ) {
-            DR_LOG(log_debug) << "Client::connect_handler tcp - failed to connecte to " <<
-            endpoint_address() << ":" << endpoint_port() ;
+            /* the socket is not connected, so it has no remote endpoint to log */
+            DR_LOG(log_debug) << "Client::connect_handler tcp - failed to connect to an address of " << m_host << ":" << m_port <<
+                ": " << ec.message() ;
             m_sock.close() ;
             tcp::endpoint endpoint = *endpointIterator;
             m_sock.async_connect(endpoint, std::bind(&BaseClient::connect_handler, shared_from_this(), std::placeholders::_1, ++endpointIterator));
         }
         else {
             // final failure
-            DR_LOG(log_warning) << "Client::connect_handler tcp - unable to connect to " << m_host << ":" << m_port ;
+            DR_LOG(log_warning) << "Client::connect_handler tcp - unable to connect to " << m_host << ":" << m_port << ": " << ec.message() ;
             m_controller.outboundFailed(m_transactionId);
         }
     }
@@ -573,9 +604,8 @@ read_again:
 
     template<>
     void Client<ssl_socket_t, ssl_socket_t::lowest_layer_type>::async_connect() {
-        boost::asio::ip::tcp::resolver::query query(m_host, m_port) ;
-        boost::asio::ip::tcp::resolver resolver(m_controller.getIOService());
-        tcp::resolver::iterator endpointIterator = resolver.resolve(query);
+        tcp::resolver::iterator endpointIterator ;
+        if( !resolveOutbound(endpointIterator) ) return ;
         tcp::endpoint endpoint = *endpointIterator;
 
         m_sock.lowest_layer().async_connect(endpoint, std::bind(&BaseClient::connect_handler, shared_from_this(), std::placeholders::_1, ++endpointIterator));
@@ -584,17 +614,7 @@ read_again:
     template<>
     void Client<ssl_socket_t, ssl_socket_t::lowest_layer_type>::connect_handler(const boost::system::error_code& ec, tcp::resolver::iterator endpointIterator) {
         if( !ec ) {
-            /* the peer may already have gone, so this must not throw */
-            boost::system::error_code ecEndpoint;
-            const tcp::endpoint remote = m_sock.lowest_layer().remote_endpoint(ecEndpoint);
-            if (ecEndpoint) {
-                DR_LOG(log_debug) << "Client::connect_handler tls - successfully connected to " << m_host << ":" << m_port <<
-                    ", but the connection is already gone: " << ecEndpoint.message() ;
-            }
-            else {
-                DR_LOG(log_debug) << "Client::connect_handler tls - successfully connected to " << remote.address().to_string() <<
-                    ":" << remote.port() ;
-            }
+            outboundConnected(m_sock.lowest_layer(), "tls") ;
 
             m_controller.join( shared_from_this() ) ;
             m_sock.async_handshake(boost::asio::ssl::stream_base::client, std::bind(&BaseClient::handle_handshake, shared_from_this(), std::placeholders::_1));
@@ -609,7 +629,7 @@ read_again:
         }
         else {
             // final failure
-            DR_LOG(log_warning) << "Client::connect_handler tls - unable to connect to " << m_host << ":" << m_port ;
+            DR_LOG(log_warning) << "Client::connect_handler tls - unable to connect to " << m_host << ":" << m_port << ": " << ec.message() ;
             m_controller.outboundFailed(m_transactionId);
         }
     }
@@ -622,8 +642,8 @@ read_again:
                 std::bind( &BaseClient::read_handler, shared_from_this(), std::placeholders::_1, std::placeholders::_2 ) ) ;
         }
         else {
-            m_controller.leave( shared_from_this() ) ;
             DR_LOG(log_error) << "Client::handle_handshake - TLS handshake failed: " << ec.message() << " (" << ec << ")" ;
+            m_controller.leave( shared_from_this() ) ;
         }
     }
     template<>

@@ -164,9 +164,9 @@ namespace drachtio {
     void setLastRecvStackMessage(shared_ptr<StackMsg> msg) { m_lastRecvMsg = msg; }
 
     bool isDaemonized(void) { return m_bDaemonize; }
-    void cacheTportForSubscription( const char* user, const char* host, int expires, tport_t* tp ) ; 
-    void flushTportForSubscription( const char* user, const char* host ) ; 
-    std::shared_ptr<UaInvalidData> findTportForSubscription( const char* user, const char* host ) ;
+    void cacheTportForSubscription( const url_t* contact, int expires, tport_t* tp ) ; 
+    void flushTportForSubscription( const url_t* contact ) ; 
+    std::shared_ptr<UaInvalidData> findTportForSubscription( const url_t* target ) ;
 
     RequestRouter& getRequestRouter(void) { return m_requestRouter; }
     StatsCollector& getStatsCollector(void) { return m_statsCollector; }

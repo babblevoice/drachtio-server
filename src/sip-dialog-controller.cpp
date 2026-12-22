@@ -244,7 +244,7 @@ namespace drachtio {
                 // that leg instead of the NAT route, so it never reaches a natted client and the dialog dies.
                 // Only apply the mid-call handoff override when there is no NAT route in effect.
                 bool haveNatRoute = dlg->getRouteUri( routeUri ) ;
-                std::shared_ptr<UaInvalidData> pData = m_pController->findTportForSubscription( target->m_url->url_user, target->m_url->url_host ) ;
+                std::shared_ptr<UaInvalidData> pData = m_pController->findTportForSubscription( target->m_url ) ;
                 if( NULL != pData && !haveNatRoute ) {
                     DR_LOG(log_debug) << "SipDialogController::doSendRequestInsideDialog found cached tport for this client " << std::hex << (void *) pData->getTport();
                     //DH: I am now holding a tport that I did not take out a reference for
@@ -497,7 +497,7 @@ namespace drachtio {
                 !tport_is_dgram(tp) /*&& NULL != strstr( sip_request->rq_url->url_host, ".invalid")*/ ) {
 
                 std::shared_ptr<UaInvalidData> pData = 
-                    m_pController->findTportForSubscription( sip_request->rq_url->url_user, sip_request->rq_url->url_host ) ;
+                    m_pController->findTportForSubscription( sip_request->rq_url ) ;
 
                 if( NULL != pData ) {
                     forceTport = true ;
@@ -1074,10 +1074,10 @@ namespace drachtio {
                                 
                                 add = expires > 0 ;
                                 if( add ) {
-                                    theOneAndOnlyController->cacheTportForSubscription( contact->m_url->url_user, contact->m_url->url_host, expires, tp ) ;
+                                    theOneAndOnlyController->cacheTportForSubscription( contact->m_url, expires, tp ) ;
                                 }
                                 else {
-                                    theOneAndOnlyController->flushTportForSubscription( contact->m_url->url_user, contact->m_url->url_host ) ;                        
+                                    theOneAndOnlyController->flushTportForSubscription( contact->m_url ) ;                        
                                 }
                             }
                             else {

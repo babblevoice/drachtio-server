@@ -1802,9 +1802,9 @@ namespace drachtio {
         return parseTransportDescription( desc, p, host, port ) ;
     }
 
-    void DrachtioController::cacheTportForSubscription( const char* user, const char* host, int expires, tport_t* tp ) {
+    void DrachtioController::cacheTportForSubscription( const url_t* contact, int expires, tport_t* tp ) {
         string uri ;
-        std::shared_ptr<UaInvalidData> pUa = std::make_shared<UaInvalidData>(user, host, expires, tp) ;
+        std::shared_ptr<UaInvalidData> pUa = std::make_shared<UaInvalidData>(contact, expires, tp) ;
         pUa->getUri( uri ) ;
 
         std::pair<mapUri2InvalidData::iterator, bool> ret = m_mapUri2InvalidData.insert( mapUri2InvalidData::value_type( uri, pUa) );  
@@ -1823,13 +1823,9 @@ namespace drachtio {
                 ", tport:" << (void *) tp << ", expires: " << expires << ", count is now: " << m_mapUri2InvalidData.size();
         }
     }
-    void DrachtioController::flushTportForSubscription( const char* user, const char* host ) {
-        string uri = "" ;
-        if (user) {
-            uri.append(user) ;
-            uri.append("@") ;
-        }
-        uri.append(host) ;
+    void DrachtioController::flushTportForSubscription( const url_t* contact ) {
+        string uri ;
+        UaInvalidData::makeUri( contact, uri ) ;
 
         mapUri2InvalidData::iterator it = m_mapUri2InvalidData.find( uri ) ;
         if( m_mapUri2InvalidData.end() != it ) {
@@ -1837,15 +1833,19 @@ namespace drachtio {
         }
         DR_LOG(log_info) << "DrachtioController::flushTportForSubscription "  << uri <<  ", count is now: " << m_mapUri2InvalidData.size();
     }
-    std::shared_ptr<UaInvalidData> DrachtioController::findTportForSubscription( const char* user, const char* host ) {
+    std::shared_ptr<UaInvalidData> DrachtioController::findTportForSubscription( const url_t* target ) {
         std::shared_ptr<UaInvalidData> p ;
-        string uri = "" ;
+        string uri ;
+        UaInvalidData::makeUri( target, uri ) ;
 
-        if (user) {
-            uri.append(user) ;
-            uri.append("@") ;
+        /* the cache holds only connections (TCP, TLS, WS, WSS); a target that
+           asks for UDP is never meant to be reached down one */
+        char transport[16] = "" ;
+        if( target->url_params && url_param( target->url_params, "transport", transport, sizeof(transport) ) > 0 &&
+            0 == strcasecmp( transport, "udp" ) ) {
+            DR_LOG(log_debug) << "DrachtioController::findTportForSubscription: " << uri << " asks for udp, not using a cached connection" ;
+            return p ;
         }
-        uri.append(host) ;
 
         mapUri2InvalidData::iterator it = m_mapUri2InvalidData.find( uri ) ;
         if( m_mapUri2InvalidData.end() != it ) {

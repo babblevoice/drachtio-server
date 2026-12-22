@@ -1,0 +1,115 @@
+name: Suites
+
+# The repository's test suites, defined once (BACKEND-25).
+#
+# This file is a copy of a template in babblevoice/babble-configs'
+# workflow-templates. Change only what is between `# >>> settings` and
+# `# <<< settings`, and comments; the templates' README says how, and their
+# check-copy.sh checks a copy.
+#
+# Nothing triggers this file on its own. It is called, as a job, by:
+#   - release.yml, on every release tag, where it is the gate: a red suite
+#     stops the image before a single digest is pushed;
+#   - nightly.yml, on main once a night, skipped when main has not moved;
+#   - pr-checks.yml, on every pull request, but only in a PUBLIC repository,
+#     where Actions minutes are free. A private repository runs no suite on a
+#     pull request: the author runs them before opening it, and pr-proof.yml
+#     checks the PR says so.
+#
+# Why a called workflow rather than copies of these jobs in each caller.
+#   A workflow cannot gate another workflow's publish, which is why
+#   Turnstile's build.yml used to carry its own copy of test.yml's jobs, kept in
+#   step by comments in both files. A called workflow runs as a job OF its
+#   caller, so release.yml's build `needs:` it like any other job, and the
+#   suites are written once.
+#
+# What a job here must keep, whoever edits it:
+#   - `permissions: contents: read` and no `secrets` at all. No caller passes
+#     any, and none should: on a public repository a fork's pull request runs
+#     these jobs with its own code.
+#   - the default checkout, with no `ref:`. Each caller's event already names
+#     the right commit: the tag, main's tip at night (or the branch a run was
+#     asked for on), or the pull request's merge ref.
+#   - a `timeout-minutes` above the suite's slowest run, so a hang fails with a
+#     readable log rather than sitting until the 6-hour ceiling. A job that
+#     hits it ends cancelled, and release.yml publishes only on success.
+
+on:
+  workflow_call:
+
+jobs:
+  # >>> settings: the repository's suites, one job each
+  # The integration suite, moved here from ci.yml, which ran it on every push
+  # and is gone. test/test-fixtures-all.json lists its fixtures: each starts
+  # a fresh drachtio with one of test/'s configs, a drachtio-srf script that
+  # connects to it as the application, and SIPp scenarios as the far ends,
+  # and passes when the scenarios do. So it needs drachtio built on the
+  # runner (test/testbed.js runs build/drachtio), from deps/ (hence the
+  # submodules), and SIPp: the same steps, runner and versions as ci.yml.
+  #
+  # Two time limits, both well above a passing run (about 15 minutes in all,
+  # 4 of them fetching Boost, 6 building, 4 running). A fixture that fails
+  # leaves its SIPp scenarios waiting, which keeps node from exiting, so the
+  # run never ends on its own: the step's limit ends it, and the logs below
+  # still upload. The job's is for a hang anywhere else.
+  integration:
+    name: Integration (SIPp)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtool libtool-bin libcurl4-openssl-dev libpcap-dev libunwind-dev libgoogle-perftools-dev
+
+      - name: Build SIPp
+        run: |
+          sudo chmod a+w /usr/local/src/
+          cd /usr/local/src/
+          git clone https://github.com/SIPp/sipp.git -b v3.6.1 --depth 20
+          cd sipp
+          ./build.sh --common
+          sudo make install
+
+      - name: Build drachtio
+        run: |
+          ./autogen.sh
+          mkdir -p build && cd "$_"
+          ../configure --enable-tcmalloc=yes
+          make
+          sudo make install
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Run the integration suite
+        timeout-minutes: 15
+        run: |
+          cd test
+          npm install
+          npm run test-ci
+
+      - name: Show the drachtio log
+        if: always()
+        run: |
+          if [ -f /tmp/drachtio.log ]; then cat /tmp/drachtio.log; fi
+
+      - name: Upload each fixture's drachtio log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: drachtio-fixture-logs
+          path: /tmp/drachtio-fixture-*.log
+          if-no-files-found: ignore
+          retention-days: 7
+  # <<< settings
